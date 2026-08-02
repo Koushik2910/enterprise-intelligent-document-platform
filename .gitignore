@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Data (large, not committed -- raw images and download caches
+# should never be committed; regenerate via download_rvl_cdip.py /
+# download_sroie.py). Manifest CSVs are small (just paths + labels)
+# but reference local paths, so gitignored for a clean "code only"
+# repo -- uncomment the two manifest lines below if you'd rather
+# commit them for convenience.
+ml/data/raw/
+ml/data/sroie_raw/
+ml/data/_download_cache/
+ml/data/processed/
+*.parquet
+# ml/data/manifest.csv
+# ml/data/sroie_manifest_*.csv
+
+# MLflow -- tracking backend is SQLite (sqlite:///ml/experiments/
+# mlflow.db, see docs/03_ARCHITECTURE.md Design Decision #10), not
+# the older file-based mlruns/ path. The .db file grows over time and
+# is a binary artifact, not meant for git.
+ml/experiments/mlflow.db
+ml/experiments/mlruns/
+
+# Per-run generated result artifacts (real filenames as actually
+# produced by the pipeline scripts -- confusion matrices, benchmark
+# and extraction result CSVs). These are regeneratable by re-running
+# the corresponding ml/run_*.py script.
+ml/experiments/confusion_matrix_*.csv
+ml/experiments/dl_confusion_matrix_*.csv
+ml/experiments/ocr_benchmark_results.csv
+ml/experiments/sprint4_rule_extraction_results.csv
+
+# Environment
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node (frontend, future sprints)
+node_modules/
+.next/
+
+# Leftover delivery zips (if extracted directly into the repo and not
+# cleaned up -- these were one-off file-transfer packages during
+# development, not project source)
+sprint*-*.zip

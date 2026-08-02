@@ -1,0 +1,72 @@
+# EIDP Sprint 1 dependencies
+#
+# NOTE: originally pinned to exact versions (pandas==2.2.2 etc.) that
+# predate Python 3.14 and have no 3.14 wheels -- this caused pip to
+# fall back to building from source, which cascaded into unrelated
+# resolution failures (see Sprint 1 review conversation history).
+# Switched to minimum-version constraints so pip resolves whatever
+# latest-compatible versions actually have 3.14 wheels. Once installed
+# successfully, run `pip freeze > requirements.lock.txt` to capture
+# the exact resolved versions for reproducibility going forward.
+
+# Core data & config
+pandas>=2.2.2
+numpy>=1.26.4
+pyyaml>=6.0.1
+pydantic>=2.7.1
+
+# Computer vision
+opencv-python>=4.9.0.80
+
+# OCR engines (Sprint 2 benchmark)
+pytesseract>=0.3.10
+
+# PaddleOCR / PaddlePaddle: NOT installed, per Sprint 2 decision
+# (2026-08-02). PaddlePaddle has no confirmed Python 3.14 wheel
+# anywhere (PyPI's paddlepaddle index has no compatible distribution
+# for this environment), and PaddleOCR's own docs/community report
+# dependency fragility (via paddlex) even on supported Python versions
+# (3.9-3.12). A newer decoupled install path exists (PaddleOCR 3.5+
+# can run inference via a Hugging Face Transformers backend instead of
+# requiring the PaddlePaddle framework), but is unconfirmed for
+# Python 3.14 and non-trivial to set up. Decision: benchmark Tesseract
+# alone for now; PaddleOCR remains a documented, architecturally-ready
+# future addition (see src/ocr/base.py's OCREngine interface --
+# adding PaddleOCR later is implementing that interface, no harness
+# changes needed). See 02_EXPERIMENTS.md and 03_ARCHITECTURE.md for
+# the full decision record.
+# paddleocr>=2.7.0
+# paddlepaddle>=2.6.0
+
+# Dataset acquisition (Sprint 2: real RVL-CDIP download)
+datasets>=2.19.0
+
+# Classical ML
+scikit-learn>=1.4.2
+xgboost>=2.0.3
+
+# MLOps
+mlflow>=2.13.0
+
+# Image I/O (used by synthetic dev data generator)
+Pillow>=10.3.0
+
+# Deep learning (Sprint 3: ResNet-18 classifier)
+# CPU builds -- confirmed Python 3.14 support as of the current
+# PyTorch release. torchvision specifically excludes Python 3.14.1
+# exactly (not all of 3.14) -- if install fails and your machine is
+# on that exact patch version, that's the likely cause; otherwise
+# should install cleanly. No CUDA extras needed (CPU-only training,
+# no NVIDIA GPU on this machine -- see 03_ARCHITECTURE.md).
+torch>=2.9.0
+torchvision>=0.24.0
+
+# LayoutLM fine-tuning (Sprint 4, Experiment 6)
+transformers>=4.40.0
+
+# Testing
+pytest>=8.2.0
+pytest-cov>=5.0.0
+
+# Parquet support for feature storage
+pyarrow>=16.0.0

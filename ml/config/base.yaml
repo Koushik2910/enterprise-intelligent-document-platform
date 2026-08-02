@@ -1,0 +1,113 @@
+# Enterprise Intelligent Document Platform (EIDP)
+# Sprint 1 base configuration.
+# Changing dataset.samples_per_class to null uses the full dataset
+# without any pipeline code changes (see 03_ARCHITECTURE.md, Layer 4).
+
+project:
+  name: "eidp"
+  sprint: 1
+
+random_seed: 42
+
+dataset:
+  name: "rvl-cdip"
+  # Number of images to sample per class for the training subset.
+  # Set to null to use the full class population instead.
+  samples_per_class: 100
+  classes:
+    - letter
+    - form
+    - email
+    - handwritten
+    - advertisement
+    - scientific_report
+    - scientific_publication
+    - specification
+    - file_folder
+    - news_article
+    - budget
+    - invoice
+    - presentation
+    - questionnaire
+    - resume
+    - memo
+  split:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  raw_dir: "ml/data/raw"
+  manifest_path: "ml/data/manifest.csv"
+  processed_dir: "ml/data/processed"
+
+preprocessing:
+  target_max_dimension: 1600 # longest side, px; keeps memory bounded
+  denoise_strength: 10
+  deskew_max_angle_correction: 15.0 # degrees
+
+quality:
+  # NOTE: thresholds below were validated against real RVL-CDIP EDA
+  # output in Sprint 2 (ml/run_eda.py, 320,000 real images, 2000-image
+  # sample for dimension/intensity stats). See 02_EXPERIMENTS.md
+  # Sprint 2 EDA Findings for the full before/after record.
+  blur:
+    laplacian_variance_min: 100.0
+  skew:
+    max_acceptable_degrees: 5.0
+  resolution:
+    # Redesigned in Sprint 2: the original min_dpi_equivalent formula
+    # (pixel_width / 8.5in) assumed real physical page size, but
+    # RVL-CDIP images are pre-resized to max 1000px on their longest
+    # side regardless of source document size -- the DPI formula was
+    # measuring an artifact of RVL-CDIP's own preprocessing, not scan
+    # quality, and real images (width range 611-1473px, height fixed
+    # at 1000px) failed the old 150-DPI-equivalent threshold by a wide
+    # margin despite being normal, valid dataset images. Replaced with
+    # a direct pixel-dimension floor, set well below the observed real
+    # minimum (611px) so normal RVL-CDIP images pass, while still
+    # catching genuinely anomalous/corrupted tiny images.
+    min_pixel_dimension: 400
+  brightness:
+    min_mean: 40.0
+    # Recalibrated in Sprint 2: real RVL-CDIP images average 234.4
+    # mean brightness (sampled), which exceeded the original 220 max
+    # -- these are normal, valid scanned documents (mostly white
+    # background), not overexposed images. Raised to accommodate the
+    # real distribution while still catching genuinely blown-out
+    # images above the new ceiling.
+    max_mean: 245.0
+  contrast:
+    min_std: 20.0
+  ocr_readiness:
+    # Composite score (0-100) below this routes to human review
+    # instead of the ML pipeline (see 03_ARCHITECTURE.md, Layer 2.5).
+    minimum_pass_score: 60.0
+
+features:
+  output_path: "ml/data/processed/features.parquet"
+
+model:
+  algorithm: "xgboost"
+  hyperparameters:
+    n_estimators: 200
+    max_depth: 6
+    learning_rate: 0.1
+    objective: "multi:softprob"
+    eval_metric: "mlogloss"
+  artifact_dir: "ml/experiments"
+
+mlflow:
+  # NOTE: mlflow>=3.7 deprecated the plain filesystem backend
+  # (./mlruns) in favor of a database backend -- using file:// paths
+  # now raises MlflowException unless MLFLOW_ALLOW_FILE_STORE is set,
+  # which MLflow's own docs advise against (file store is in
+  # maintenance mode, won't receive further updates). Using SQLite
+  # per MLflow's own recommendation, discovered when the pinned
+  # dependency versions were relaxed to Python-3.14-compatible ones
+  # and mlflow resolved to 3.15.0 (see Sprint 1 review conversation
+  # history for the version-pin story).
+  tracking_uri: "sqlite:///ml/experiments/mlflow.db"
+  experiment_name: "eidp-sprint1-baseline-classifier"
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
