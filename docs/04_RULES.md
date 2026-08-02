@@ -70,15 +70,8 @@ subfolder per experiment matching the 02_EXPERIMENTS.md log.
 Tracked explicitly rather than silently fixed or silently ignored.
 Each entry states why it's deferred, not just that it's deferred.
 
-- **`resolution` quality-gate threshold (`base.yaml`) is a Sprint 0
-  placeholder**, not yet validated against real RVL-CDIP EDA output.
-  Found during Sprint 1 testing (failed even on a fairly high-res
-  synthetic document). **Now an active Sprint 2 task** (per Koushik's
-  2026-08-01 direction to replace all synthetic validation with real
-  data from Sprint 2 onward), not indefinitely deferred — tracked here
-  until resolved so it isn't lost between conversations.
 - **Feature extraction uses `df.iterrows()` with no multiprocessing.**
-  Fine at Sprint 1 subset scale (~2.5-3 min for 1,600 images).
+  Fine at Sprint 1-4 subset scale (~2.5-3 min for 1,600 images).
   Deferred because premature parallelization adds complexity before
   it's needed; revisit before scaling meaningfully toward the full
   RVL-CDIP dataset (400K images would be ~11.5 hours single-threaded
@@ -89,10 +82,32 @@ Each entry states why it's deferred, not just that it's deferred.
   (pipeline correctness over iteration speed); worth revisiting once
   model-tuning iteration cycles become a bottleneck.
 - **Held-out test split is computed and persisted but intentionally
-  unused this sprint.** Not technical debt exactly, but flagged here
-  so it isn't mistaken for an oversight: it's reserved for a single,
-  final evaluation once model selection is finalized (post Sprint 3
-  classical-vs-DL comparison), not spent early.
+  unused as of Sprint 4.** Not technical debt exactly, but flagged
+  here so it isn't mistaken for an oversight: it's reserved for a
+  single, final evaluation once model selection is finalized across
+  both the classification (Sprints 1-3) and extraction (Sprint 4)
+  task families, not spent early. Still not spent as of Sprint 4's
+  completion.
+- **Total-field rule-based extraction heuristic has a known,
+  documented weakness (28.3% accuracy) and was deliberately NOT
+  further hand-tuned.** "Largest currency number near a total
+  keyword" gets confused by unrelated numbers (GST IDs, phone
+  numbers) on real receipts — see 02_EXPERIMENTS.md Experiment 5's
+  Known Limitation writeup for the full real-example analysis.
+  Deferred by explicit instruction (2026-08-02): further patching the
+  rule-based baseline would be over-engineering a model whose purpose
+  is to be beaten by LayoutLM, which it was (Experiment 6: 62.6% on
+  the same field). Not planned to be revisited unless the rule-based
+  path is needed as a fast/no-training-data fallback in a future
+  sprint.
+- **LayoutLM field extraction's `_predict_field_values` only
+  reconstructs the FIRST predicted span per field.** If a real
+  document has a field value's BIO tags appear more than once (e.g.
+  a total printed twice on a receipt), only the first occurrence is
+  used. Not yet observed to cause a real accuracy problem in
+  Experiment 6's results, but not verified against real multi-
+  occurrence cases either — worth checking if extraction accuracy on
+  a specific field looks unexpectedly capped in future analysis.
 
 ## Project Constraints
 

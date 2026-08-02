@@ -83,6 +83,18 @@ confidence calibration is validated (see 03_ARCHITECTURE.md, Layer 6).
 
 ## Current Sprint
 
+**Sprint 5 (Confidence Calibration, Explainability & Validation) —
+NOT STARTED.** This is the actual current sprint as of this document's
+last update (2026-08-03). See "Next Task" below for exactly what it
+involves and where to start.
+
+## Sprint 1-4 Detailed History (completed)
+
+The subsections below are a detailed, per-sprint narrative of
+everything completed in Sprints 1-4 — kept as a historical record, not
+a description of current work. For the actual current status, see
+"Current Sprint" above and "Next Task" below.
+
 **Sprint 1 — COMPLETE and fully verified.** All 36 unit tests pass on
 Koushik's machine (Python 3.14.4, real cv2/pandas/xgboost/mlflow, not
 a sandbox shim). Full pipeline (`run_sprint1_pipeline.py --synthetic`)
@@ -248,8 +260,16 @@ scope).
 
 Locked selections (derived from MVP requirements, not chosen first):
 - **RVL-CDIP (subset)** — multi-class document classification
-- **SROIE** — field-level extraction ground truth (vendor, date, total)
-- **CORD** — line-item/table extraction (Should-Have upgrade)
+- **SROIE** (`jsdnrs/ICDAR2019-SROIE`) — field-level extraction ground
+  truth. **Real fields: vendor (mapped from `company`), date, address,
+  total.** SROIE has no `invoice_number` field — the original Sprint 0
+  placeholder target (vendor/invoice-number/date/total) was corrected
+  to match real available ground truth once the dataset's actual
+  schema was confirmed during Sprint 4 acquisition (locked 2026-08-02,
+  see Design Decision #17). 987 real receipts acquired (626 train /
+  361 test).
+- **CORD** — line-item/table extraction (Should-Have upgrade, not yet
+  acquired or used)
 - **DocILE** — named future upgrade path (full multi-page invoice
   realism), not used in MVP
 - **Explicitly excluded from MVP:** DocVQA (only relevant once the
@@ -260,51 +280,82 @@ richer experiment, forces real feature engineering.
 
 ## Folder Structure
 
-Implemented (Sprint 1):
+Current, real repo layout as of Sprint 4 completion (pushed to GitHub
+2026-08-03: `https://github.com/Koushik2910/enterprise-intelligent-document-platform`):
 
 ```
 enterprise-doc-ai/
-├── backend/            # placeholder, Sprint 6
-├── frontend/           # placeholder, Sprint 7
+├── backend/                       # placeholder, Sprint 6
+├── frontend/                      # placeholder, Sprint 7
+├── docker/                        # placeholder, Sprint 8
+├── .github/workflows/             # placeholder, Sprint 8
 ├── ml/
-│   ├── config/base.yaml
-│   ├── data/            # raw/processed data (gitignored)
+│   ├── config/base.yaml           # central Pydantic-validated config
+│   ├── data/                      # raw/processed data (gitignored except manifests)
+│   │   ├── manifest.csv           # RVL-CDIP manifest (tracked)
+│   │   ├── sroie_manifest_train.csv  # SROIE train manifest (tracked)
+│   │   ├── sroie_manifest_test.csv   # SROIE test manifest (tracked)
+│   │   ├── raw/                   # 320,000 real RVL-CDIP images (gitignored, ~37GB)
+│   │   └── sroie_raw/             # 987 real SROIE receipts (gitignored)
 │   ├── notebooks/01_eda.ipynb
 │   ├── src/
-│   │   ├── config/       # Pydantic settings
-│   │   ├── data/          # acquire, sampler, eda
-│   │   ├── preprocessing/ # OpenCV pipeline
-│   │   ├── quality/       # Document Quality Assessment gate
-│   │   ├── features/      # feature engineering
-│   │   ├── models/        # XGBoost + MLflow
-│   │   └── utils/         # logging
-│   ├── tests/            # 36 unit tests
-│   ├── experiments/       # MLflow tracking dir (gitignored)
-│   ├── requirements.txt
-│   └── run_sprint1_pipeline.py
+│   │   ├── config/                # Pydantic settings (settings.py)
+│   │   ├── data/                  # acquire.py, acquire_sroie.py, sampler.py, eda.py
+│   │   ├── preprocessing/         # OpenCV pipeline (cv_pipeline.py)
+│   │   ├── quality/               # Document Quality Assessment gate (quality_assessment.py)
+│   │   ├── features/              # feature_extraction.py
+│   │   ├── ocr/                   # base.py (OCREngine interface), tesseract_engine.py,
+│   │   │                          # paddleocr_engine.py (unused, deferred), benchmark.py,
+│   │   │                          # benchmark_sampling.py
+│   │   ├── extraction/            # rule_based.py, evaluation.py, layoutlm_labeling.py,
+│   │   │                          # train_layoutlm.py
+│   │   ├── models/                # train_baseline.py (XGBoost), train_resnet.py
+│   │   └── utils/                 # logging_utils.py
+│   ├── tests/                     # 38 unit tests (test_sampler.py, test_cv_pipeline.py,
+│   │                              # test_quality_assessment.py)
+│   ├── experiments/                # MLflow SQLite DB (mlflow.db) + result CSVs (gitignored)
+│   ├── requirements.txt           # minimum-version constraints, not exact pins
+│   ├── requirements.lock.txt      # Koushik's real resolved versions (if generated)
+│   ├── download_rvl_cdip.py       # Sprint 2 RVL-CDIP acquisition entry point
+│   ├── download_sroie.py          # Sprint 4 SROIE acquisition entry point
+│   ├── run_sprint1_pipeline.py    # Experiment 1: classical baseline
+│   ├── run_ocr_benchmark.py       # Experiment 2: OCR engine benchmark
+│   ├── run_sprint2_ocr_pipeline.py    # Experiment 3: OCR-enriched classifier
+│   ├── run_sprint3_resnet_pipeline.py # Experiment 4: ResNet-18
+│   ├── run_eda.py                 # Sprint 2 real-data EDA runner
+│   ├── measure_layoutlm_token_lengths.py  # Sprint 4 evidence-based max_length measurement
+│   ├── run_sprint4_rule_extraction.py     # Experiment 5: rule-based extraction
+│   ├── run_sprint4_layoutlm.py    # Experiment 6: LayoutLM extraction
+│   ├── diagnose_layoutlm.py       # Sprint 4 5-point diagnostic checklist script
+│   └── README_SPRINT1.md          # Sprint 1 setup/verification notes
 ├── docs/
-│   ├── 01_PROJECT.md
-│   ├── 02_EXPERIMENTS.md
-│   ├── 03_ARCHITECTURE.md
-│   └── 04_RULES.md
-├── docker/              # placeholder, Sprint 8
-└── .github/workflows/    # placeholder, Sprint 8
+│   ├── 01_PROJECT.md              # this file — status, history, migration notes
+│   ├── 02_EXPERIMENTS.md          # every experiment, full methodology + results
+│   ├── 03_ARCHITECTURE.md         # 10-layer architecture, append-only design decision log
+│   ├── 04_RULES.md                # engineering standards, Known Technical Debt (authoritative)
+│   └── PROJECT_LEARNING_HANDBOOK.md  # full beginner-friendly project handbook
+├── .gitignore
+└── README.md                      # external-facing project summary
 ```
+
+**Not yet built:** any real content inside `backend/`, `frontend/`,
+`docker/`, `.github/workflows/` — these are placeholder directories
+only, per the Sprint 0 roadmap (Sprints 6-8).
 
 ## Known Issues
 
-None blocking. Tracked technical debt (non-blocking, deferred by
-design — see 04_RULES.md Known Technical Debt):
-- `resolution` quality-gate threshold in `base.yaml` is a placeholder
-  needing validation against real RVL-CDIP EDA output before being
-  trusted for real gating decisions.
-- Feature extraction uses `df.iterrows()` and no multiprocessing —
-  fine at Sprint 1 subset scale (~2.5-3 min for 1,600 images), will
-  need parallelization before scaling toward the full dataset.
-- No caching of intermediate preprocessed images between pipeline
-  runs — every run reprocesses from raw.
-- Held-out test split is computed and persisted but intentionally
-  unused until model selection is finalized (post Sprint 3).
+None blocking. Full, current technical debt list is maintained
+**only** in `04_RULES.md` under "Known Technical Debt" (that section
+is the single source of truth for this — not duplicated here to avoid
+drift between two copies of the same list; the `resolution`-threshold
+item that used to be listed here was resolved in Sprint 2 and removed
+from both files, per Design Decision #13). As of Sprint 4 completion,
+`04_RULES.md`'s tracked items are: feature extraction's
+`df.iterrows()` / no-multiprocessing limitation (fine at current
+subset scale, deferred until scaling toward the full RVL-CDIP
+dataset), no intermediate-preprocessing caching between pipeline runs,
+and the held-out test split's intentional non-use pending final model
+selection.
 
 ## Next Task
 
@@ -752,4 +803,235 @@ relative to, the OCR step it depends on — making it the clear
 preferred approach going forward, not a conditional "depends on
 priorities" result. Sprint 4 is now fully complete. Sprint 5
 (Confidence Calibration, Explainability & Validation) is next.
+
+## Migration Notes (2026-08-03) — Read This First in a New Conversation
+
+This section exists because this project is being migrated to a new
+Claude conversation (context limit on the prior one). Everything
+below is current as of the migration date. Read this section first,
+then use the rest of `docs/` for full detail on anything referenced
+here — this section is a map, not a replacement for the full docs.
+
+### Current Sprint
+
+**Sprint 5 — Confidence Calibration, Explainability & Validation.
+Not started.** Per `03_ARCHITECTURE.md`'s Sprint 5 entry: calibrate
+classifier and extraction confidence scores (ECE, Brier Score,
+Temperature Scaling), SHAP explanations for the classical XGBoost
+classifier, bounding-box explainability, and math/duplicate
+validation rules (business logic layer). This sprint applies to
+**both** task families completed so far — classification (Sprints
+1-3) and extraction (Sprint 4) — not just one.
+
+### Completed Sprints (full detail in this file's history above and in 02_EXPERIMENTS.md / 03_ARCHITECTURE.md)
+
+- **Sprint 0** — Product design, personas, MVP scope, 10-layer
+  architecture, full sprint roadmap. Approved 2026-08-01.
+- **Sprint 1** — Pipeline built on synthetic data (deliberate — see
+  Design Decision philosophy in 03_ARCHITECTURE.md), engineering-
+  reviewed, real-machine verified on Koushik's Windows/Python 3.14
+  setup. 3 real bugs found and fixed during review (Quality
+  Assessment gate never wired into the pipeline despite passing unit
+  tests; skew-measurement semantic bug; two library-API
+  incompatibilities with pinned xgboost/mlflow versions).
+- **Sprint 2** — Real RVL-CDIP data (320,000 images) acquired via
+  direct Hugging Face file download (NOT `datasets.load_dataset()` —
+  that path is deprecated for this dataset, see Design Decision #12).
+  Real EDA-driven threshold recalibration (2 real miscalibrations
+  found and fixed). OCR engine benchmarked (Tesseract selected over
+  deferred PaddleOCR). OCR-derived features added to the classifier
+  (Experiment 3: 32.5%→45.4% accuracy).
+- **Sprint 3** — ResNet-18 (transfer learning, frozen backbone,
+  CPU-only) fine-tuned and compared against the classical baseline.
+  Experiment 4: 49.7% accuracy, beats Experiment 3 by 4.3 points at
+  ~100x training / ~315x inference cost. "Current best" deliberately
+  NOT collapsed to one model — conditional on deployment priority
+  (accuracy vs. efficiency).
+- **Sprint 4** — Field extraction on real SROIE receipts. Rule-based
+  baseline (Experiment 5: date 64.3%, total 28.3%, vendor 11.9%,
+  address 1.4%) including a full real debugging case study (address's
+  0.0%→1.4% multi-line matching bug). LayoutLM fine-tuning (Experiment
+  6: date 66.5%, total 62.6%, vendor 40.4%, address 9.4% — beats
+  rule-based on every field) including a 3-finding pre-training
+  diagnostic episode (1 real bug fixed, 1 confirmed non-bug, 1
+  real evidence-based hyperparameter correction).
+
+### Pending Work (in roadmap order, per 03_ARCHITECTURE.md)
+
+1. **Sprint 5** (next) — Calibration, explainability, validation
+2. **Sprint 6** — FastAPI backend + database schema (SQLite vs
+   PostgreSQL still an Open Decision, see 03_ARCHITECTURE.md)
+3. **Sprint 7** — Next.js frontend (upload, review, queue screens)
+4. **Sprint 8** — MLOps hardening (Docker, GitHub Actions CI, MLflow
+   model registry)
+5. **Sprint 9** — Analytics dashboard + CORD-based line-item
+   extraction
+6. **Sprint 10** — Deployment + production monitoring
+7. **Sprint 11+ (stretch)** — LLM document Q&A via RAG
+
+Also open, not blocking, not yet explored: whether unfreezing
+ResNet-18's backbone or more training epochs would meaningfully
+improve Experiment 4's result (flagged in that experiment's own
+"Next Experiment" note).
+
+### Current Architecture
+
+10-layer pipeline, fully detailed in `03_ARCHITECTURE.md`. Quick
+reference:
+```
+Ingestion -> Preprocessing (OpenCV) -> Document Quality Assessment (gate)
+  -> OCR (Tesseract) -> Classification & Extraction
+     (XGBoost / ResNet-18 for classification; rule-based / LayoutLM for extraction)
+  -> Validation & Business Rules [NOT YET BUILT - Sprint 5]
+  -> Confidence Scoring, Calibration & Explainability [NOT YET BUILT - Sprint 5]
+  -> Persistence (SQLite, schema not yet built) -> API (FastAPI, not built)
+     -> Frontend (Next.js, not built)
+  (MLflow tracking, SQLite backend, runs alongside every layer)
+```
+Document type is a configuration object, not a code branch — this is
+the architectural property that makes "specialize on invoices/
+receipts first, generalize later" true, not aspirational.
+
+### Important Design Decisions (full list: 03_ARCHITECTURE.md, 20 entries, append-only, all still valid — verified during this migration, none stale)
+
+The ones most likely to matter for Sprint 5 specifically:
+- **#10** — MLflow tracking backend is SQLite
+  (`sqlite:///ml/experiments/mlflow.db`), not the deprecated file
+  store. `tracking_uri` config field must stay typed `str`, not
+  `Path` (Path() corrupts the `sqlite:///` URI's triple slash).
+- **#16** — `mlflow.pytorch.log_model` requires an explicit
+  `input_example` tensor argument as of the resolved mlflow version.
+- **#20** — LayoutLM's `max_length` is an evidence-measured constant
+  (264), not a framework default — if Sprint 5's calibration work
+  touches LayoutLM inference at all, reuse `MAX_LENGTH` from
+  `train_layoutlm.py`, don't reintroduce an unmeasured value.
+- Every real bug found in this project was found via **evidence-first
+  debugging**: inspect real predicted-vs-ground-truth data (or run a
+  structured diagnostic checklist) BEFORE hypothesizing a cause. This
+  is a standing methodology for this project, not just something that
+  happened to work twice — apply it to any suspicious result in
+  Sprint 5 too (e.g., if a calibration metric looks wrong, check real
+  predictions before assuming the calibration code is broken).
+
+### Known Limitations (full, current, authoritative list: 04_RULES.md "Known Technical Debt" — 5 items as of this migration, verified not stale during this update)
+
+1. Feature extraction uses `df.iterrows()`, no multiprocessing — fine
+   at current scale, revisit before scaling toward full RVL-CDIP.
+2. No intermediate-preprocessing caching between pipeline runs.
+3. Held-out test split (classification AND extraction) still
+   intentionally unused — reserved for final model selection.
+4. Rule-based total-extraction heuristic (28.3% accuracy) is a
+   documented, deliberately-not-hand-tuned limitation — LayoutLM
+   already supersedes it (62.6%).
+5. LayoutLM's `_predict_field_values` only reconstructs the FIRST
+   predicted span per field — unverified against real multi-
+   occurrence field values.
+
+Also: PaddleOCR remains deferred (Design Decision #14) due to no
+confirmed Python 3.14 wheel for `paddlepaddle` — re-open if Python
+version compatibility changes.
+
+### Dataset Status
+
+- **RVL-CDIP:** 320,000 real images acquired, sitting in
+  `ml/data/raw/` (~37GB, gitignored, NOT in the GitHub repo — must be
+  re-acquired via `python ml/download_rvl_cdip.py` on any new
+  machine). Manifest (`ml/data/manifest.csv`) IS committed to git.
+- **SROIE:** 987 real receipts (626 train / 361 test) acquired,
+  sitting in `ml/data/sroie_raw/` (gitignored, NOT in the GitHub
+  repo — must be re-acquired via `python ml/download_sroie.py`).
+  Manifests (`ml/data/sroie_manifest_{train,test}.csv`) ARE committed.
+- **CORD, DocILE, DocVQA:** not acquired, not used — named as future
+  upgrade paths only (see Current Dataset section above).
+
+### Model Status
+
+- **Classification:** 2 trained models exist as MLflow runs (NOT as
+  saved model files outside MLflow) —  XGBoost (Experiment 3 config,
+  run `1abd3a479f3342288868bd4854627822`) and ResNet-18 (Experiment
+  4, run `dcf02cec502f4a72b8a6f413b0b6ae7c`). Both logged with full
+  metrics, params, and artifacts in `ml/experiments/mlflow.db`
+  (**this file is gitignored and NOT on GitHub** — it was backed up
+  separately by Koushik to his Documents folder outside the repo
+  during the 2026-08-03 GitHub migration; if starting on a fresh
+  machine without that backup, these exact trained model weights are
+  NOT recoverable — only the code to retrain from scratch is).
+- **Extraction:** 2 approaches exist — rule-based (pure code, no
+  trained weights, `ml/src/extraction/rule_based.py`, deterministic)
+  and LayoutLM (Experiment 6, best checkpoint at epoch 8, also only
+  persisted via MLflow, same backup caveat as above).
+- **No model is yet calibrated or SHAP-explained** — this is
+  literally what Sprint 5 exists to do.
+
+### Current Experiment Results (all 6, full methodology in 02_EXPERIMENTS.md)
+
+| # | Experiment | Result |
+|---|---|---|
+| 1 | XGBoost, structural features only | 32.5% accuracy |
+| 2 | OCR engine benchmark | Tesseract selected; confidence doesn't correlate with real difficulty |
+| 3 | XGBoost + OCR features | 45.4% accuracy |
+| 4 | ResNet-18 | 49.7% accuracy, ~100x/~315x cost vs Exp 3 |
+| 5 | Rule-based extraction | date 64.3%, total 28.3%, vendor 11.9%, address 1.4% |
+| 6 | LayoutLM extraction | date 66.5%, total 62.6%, vendor 40.4%, address 9.4% |
+
+### Important Implementation Notes
+
+- **Dev environment:** Windows 11, PowerShell only (backslash paths),
+  Python 3.14 (only interpreter on Koushik's machine — this forced
+  `requirements.txt` to use minimum-version constraints, not exact
+  pins, see Design Decision #11). Always `venv\Scripts\Activate.ps1`
+  before running anything; `$env:PYTHONIOENCODING="utf-8"` needed for
+  emoji/unicode in terminal output.
+- **File delivery pattern:** this conversation delivered every code
+  change as a zip preserving the real relative repo path structure
+  (e.g. `ml/src/extraction/...`), extracted directly onto the repo
+  root with `Expand-Archive ... -Force`. Continue this pattern in the
+  new conversation for any further file deliveries, unless Koushik
+  says otherwise.
+- **GitHub repo (as of 2026-08-03):**
+  `https://github.com/Koushik2910/enterprise-intelligent-document-platform`,
+  public, `main` branch, 1 commit as of migration
+  (`43cecf2`, "Initial commit: EIDP Sprints 0-4 complete"). Confirmed
+  pushed and verified (commit hash matches `origin/main`, real source
+  files confirmed present via `git ls-files`, large/generated
+  artifacts confirmed absent).
+- **What's real vs. placeholder in the repo right now:** `ml/` has
+  real, working code across all 4 completed sprints. `backend/`,
+  `frontend/`, `docker/`, `.github/workflows/` are empty placeholder
+  directories only — do not assume any FastAPI/Next.js/Docker/CI code
+  exists yet just because the folders do.
+- **Teaching Contract still applies:** before implementing any
+  non-trivial Sprint 5 feature, walk through why / industry usage /
+  alternatives / trade-offs / interview questions, then implement.
+  Architectural changes need explicit approval before implementation.
+- **Documentation contract still applies:** only `docs/01_PROJECT.md`,
+  `02_EXPERIMENTS.md`, `03_ARCHITECTURE.md`, `04_RULES.md` are
+  authoritative. Update only changed sections, never full rewrites.
+  Append-only for experiment/design-decision logs and conversation
+  history — never overwrite prior entries (an accidental overwrite
+  happened once in Sprint 1 and was caught/corrected; stay alert to
+  this failure mode).
+- **02_EXPERIMENTS.md is NOT to be touched** except when a real
+  experiment is actually run — this was an explicit standing
+  instruction from early in the project and remains in force.
+
+### Next Recommended Task
+
+Start Sprint 5 with the Teaching Contract walkthrough (why/industry-
+usage/alternatives/trade-offs/interview-questions) for **confidence
+calibration** specifically — that's the piece the platform's entire
+human-in-the-loop safety design (Section 1 of `PROJECT_LEARNING_
+HANDBOOK.md`, and the Vision section of this file) has been waiting
+on since Sprint 0. Concretely: build calibration curves + Expected
+Calibration Error measurement for the current-best classification
+model (ResNet-18, Experiment 4) and the current-best extraction model
+(LayoutLM, Experiment 6) first, since both are real, trained,
+evaluated models sitting un-calibrated right now — then Temperature
+Scaling as the correction method (already the locked choice per
+Design Decision in 03_ARCHITECTURE.md's Layer 6 section, simplest
+correct post-hoc approach, chosen over Platt/isotonic scaling). SHAP
+explainability for the classical XGBoost classifier and business-rule
+validation (math/duplicate checks) are the other two real Sprint 5
+deliverables, sequenced after calibration since calibration is the
+one blocking the human-in-the-loop routing decision most directly.
 
