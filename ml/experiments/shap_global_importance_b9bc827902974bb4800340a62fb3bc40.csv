@@ -1,0 +1,15 @@
+rank,feature,mean_abs_shap
+1,ocr_mean_confidence,0.7254401
+2,ocr_word_count,0.6712769
+3,horizontal_line_score,0.4142827
+4,ocr_text_density,0.39735696
+5,edge_density,0.3703819
+6,aspect_ratio,0.36991954
+7,blur_variance,0.36534527
+8,contrast_std,0.34816313
+9,vertical_line_score,0.3363733
+10,ink_density,0.21028884
+11,brightness_mean,0.20133573
+12,width,0.0
+13,height,0.0
+14,approx_dpi,0.0

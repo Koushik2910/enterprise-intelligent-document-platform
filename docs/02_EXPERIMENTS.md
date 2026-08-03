@@ -183,18 +183,28 @@ ImageNet-pretrained backbone, 5 epochs on CPU. Accuracy 0.4969,
 F1-macro 0.4902, ROC-AUC-macro 0.8948 — beats Experiment 3's
 OCR-enriched classical baseline (0.4542 accuracy) by +4.3 points, at
 ~100x training cost and ~315x inference cost. MLflow run ID:
-`dcf02cec502f4a72b8a6f413b0b6ae7c`.
+`8a5566cf3cfb4d8595b291408ac3c3db` (retrained 2026-08-03; original
+run `dcf02cec502f4a72b8a6f413b0b6ae7c` lost when mlruns/ was not
+backed up before migration). **Calibration (Experiment 7):** ECE=0.0243
+before Temperature Scaling (already within ≤0.05 target), T=1.0948
+(converged), ECE=0.0260 after — scaling did not improve calibration,
+model was already well-calibrated.
 
 **By efficiency — Experiment 3 (real data, OCR-enriched XGBoost)**
 remains the better choice where training/inference cost dominates the
 real deployment decision (accuracy 0.4542, F1-macro 0.4461, training
 3.84s, inference 0.056ms/sample vs. Experiment 4's 388s/17.73ms).
-MLflow run ID: `1abd3a479f3342288868bd4854627822`.
+MLflow run ID: `b9bc827902974bb4800340a62fb3bc40` (retrained
+2026-08-03; original run `1abd3a479f3342288868bd4854627822` lost with
+mlruns/). **Calibration (Experiment 7):** ECE=0.2031, Brier=0.7628 —
+significantly overconfident (mean confidence 0.645 vs mean accuracy
+0.445). CalibratedClassifierCV follow-up tracked in 04_RULES.md.
 
 "Current best" is deliberately not collapsed to a single model —
 which one is "best" depends on whether the deployment context
-prioritizes accuracy or latency/cost. Neither model is yet
-SHAP-explained or calibration-checked (Sprint 5 scope).
+prioritizes accuracy or latency/cost. Both models now calibration-
+measured (Sprint 5, Experiment 7). SHAP explanations for XGBoost
+remain next in Sprint 5.
 
 ## Current Best Field Extraction Model
 
@@ -954,3 +964,130 @@ looks like.
   baseline and the LayoutLM comparison are logged with real,
   evidence-based results. Sprint 5 (Confidence Calibration,
   Explainability & Validation) is next, per 03_ARCHITECTURE.md.
+
+
+### Experiment 7 — Confidence Calibration: ResNet-18 and XGBoost (Sprint 5)
+
+- **Date:** 2026-08-03.
+- **Problem:** Are the classification models' predicted probabilities
+  trustworthy as confidence scores for the auto-approve / human-review
+  routing threshold (03_ARCHITECTURE.md Layer 6)? Raw softmax and
+  predict_proba outputs look like probabilities (sum to 1, range 0-1)
+  but this does not mean they are calibrated — a model saying "94%
+  confident" should be right ~94% of the time across all documents it
+  assigns that confidence level, which is a separate property from
+  accuracy.
+- **Hypothesis:** ResNet-18 trained with cross-entropy loss on 16
+  classes is likely overconfident (standard finding for deep nets);
+  XGBoost's predict_proba is generally better-calibrated but should
+  still be measured, never assumed.
+- **Dataset:** Same validation splits as training — ResNet-18: 960
+  images (val split of 6,400-image Experiment 4 sample, seed=42);
+  XGBoost: 236 images passed quality gate out of 240 val images
+  (val split of 1,600-image Experiment 3 sample, same 4 quality
+  failures as original run). Test split remains unspent (04_RULES.md).
+- **Methodology:**
+  - ECE (Expected Calibration Error): 10 equal-width bins, weighted
+    mean |accuracy(bin) - confidence(bin)|. Target ≤0.05 (01_PROJECT.md
+    KPI). Implemented in ml/src/calibration/calibration.py.
+  - Brier Score: mean squared error between probability vectors and
+    one-hot ground truth (lower = better; random on 16 classes ≈ 0.9375).
+  - Temperature Scaling (ResNet-18 only): single scalar T optimised by
+    minimising NLL on the validation set via scipy Brent's method.
+    T > 1 softens overconfident distributions. Design Decision #8 in
+    03_ARCHITECTURE.md — chosen over Platt/isotonic for MVP scope.
+  - XGBoost: calibration measured on predict_proba output (already
+    probabilities, not logits). Temperature Scaling not applicable;
+    CalibratedClassifierCV (Platt/isotonic) is the appropriate fix
+    if needed.
+  - All results logged back to the respective training MLflow runs.
+- **Engineering notes:**
+  - Models needed retraining (mlruns/ was not backed up before
+    migration; mlflow.db was backed up but artifact files were not).
+    Both retrained deterministically: identical seed, manifest, params
+    → identical metrics to originals (XGBoost: 45.4% / 0.446 F1;
+    ResNet-18: 49.7% / 0.490 F1). New run IDs: XGBoost
+    b9bc827902974bb4800340a62fb3bc40, ResNet-18
+    8a5566cf3cfb4d8595b291408ac3c3db.
+  - mlflow.pytorch.load_model returns a torch.fx.graph_module.GraphModule
+    (NOT torch.export.ExportedProgram as initially assumed) when logged
+    with name= in MLflow 3.x + PyTorch 2.x. GraphModule IS an nn.Module
+    with all ResNet layers intact but its .eval() property is shadowed
+    and raises NotImplementedError. Fix: do not call .eval() — the
+    GraphModule is already frozen/eval by construction (training=True
+    was reported but is a stale field on a frozen graph; torch.no_grad()
+    in the inference loop is the correct and sufficient guard).
+    Diagnosed evidence-first by inspecting type(loaded) and dir(loaded)
+    before hypothesizing.
+- **Metrics:**
+
+  **ResNet-18 (Experiment 4 model, 960 val images):**
+
+  | Metric | Before Temp. Scaling | After Temp. Scaling (T=1.0948) |
+  |---|---|---|
+  | ECE | 0.0243 | 0.0260 |
+  | Brier Score | 0.6343 | 0.6345 |
+  | Mean confidence | 0.515 | 0.484 |
+  | Mean accuracy | 0.497 | 0.497 |
+  | Calibrated (≤0.05)? | **YES** | **YES** |
+
+  Calibration curve (before scaling): small, consistent gaps across
+  bins — no single overconfident region dominates.
+
+  **XGBoost (Experiment 3 model, 236 val images):**
+
+  | Metric | Value |
+  |---|---|
+  | ECE | 0.2031 |
+  | Brier Score | 0.7628 |
+  | Mean confidence | 0.645 |
+  | Mean accuracy | 0.445 |
+  | Calibrated (≤0.05)? | **NO** |
+
+  XGBoost calibration curve: empty bins at 0-20%, severe overconfidence
+  from 30% upward — every bin from 0.3-0.4 through 0.9-1.0 shows
+  predicted confidence substantially exceeding observed accuracy. The
+  90-100% bin (45 predictions, avg confidence 0.967) had only 75.6%
+  actual accuracy — the model is claiming near-certainty when it is
+  wrong roughly 1 in 4 times at its most confident level.
+
+- **Observations:**
+  - **ResNet-18 is already well-calibrated** — ECE 0.0243 is well
+    within the ≤0.05 target before any post-hoc correction. Temperature
+    Scaling found T=1.0948 (slight softening), but this marginally
+    WORSENED ECE (0.0243 → 0.0260) and is not recommended. The model's
+    softmax outputs are honest confidence estimates at this scale — a
+    surprisingly good result for a deep net on a 16-class problem. The
+    Brier Score (0.6343) is above what a perfectly calibrated model
+    would achieve at 49.7% accuracy (theoretical lower bound ≈ 0.503),
+    reflecting that while calibration is good, the model's sharpness
+    (decisiveness) is limited — many predictions sit in the 0.2-0.5
+    confidence range rather than clustering near 0 or 1.
+  - **XGBoost is badly overconfident** — ECE 0.2031 is 4x the target.
+    This is counter to the common assumption that XGBoost predict_proba
+    is better-calibrated than neural network softmax; in this case the
+    opposite is true. The gap (mean confidence 0.645 vs mean accuracy
+    0.445 = 0.20 difference) means that auto-approve routing based on
+    raw XGBoost confidence scores would silently approve far more
+    documents than it should. CalibratedClassifierCV with Platt scaling
+    or isotonic regression is the appropriate fix — tracked in
+    04_RULES.md as a new debt item since XGBoost is the efficiency-
+    preferred model and its calibration gap is real.
+  - **For the human-in-the-loop routing design:** ResNet-18's
+    calibrated confidence scores can be used directly for threshold-
+    based routing (auto-approve at, say, ≥0.85 confidence) with the
+    knowledge that the ECE target is met. XGBoost's raw confidence
+    scores should NOT be used for routing without applying
+    CalibratedClassifierCV first — the overconfidence is severe enough
+    that routing on raw scores would systematically over-approve.
+- **Decision:** ResNet-18 calibration approved for use in confidence-
+  threshold routing (ECE 0.0243, within target, Temperature Scaling not
+  applied). XGBoost requires post-hoc calibration before its confidence
+  scores are used for routing — tracked as technical debt, not blocking
+  the current sprint since XGBoost is the efficiency path and ResNet-18
+  is the accuracy path. Both results logged to MLflow.
+- **Compared against previous best:** N/A — calibration is a new
+  measurement dimension, not a model-vs-model accuracy comparison.
+- **Next Experiment:** Sprint 5 continuing — SHAP feature importance
+  explanations for XGBoost (run_sprint5_shap.py), then math/duplicate
+  validation business rules.

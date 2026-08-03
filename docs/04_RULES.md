@@ -100,6 +100,18 @@ Each entry states why it's deferred, not just that it's deferred.
   the same field). Not planned to be revisited unless the rule-based
   path is needed as a fast/no-training-data fallback in a future
   sprint.
+- **XGBoost (Experiment 3) predict_proba outputs are badly
+  overconfident — ECE=0.2031, well above the ≤0.05 target (Experiment
+  7, 2026-08-03).** Raw confidence scores must NOT be used for
+  auto-approve / human-review routing without post-hoc calibration.
+  Fix: wrap the XGBoost model in sklearn's CalibratedClassifierCV
+  (method='sigmoid' for Platt or method='isotonic' for isotonic
+  regression), fit on a held-out calibration subset of the train split,
+  re-measure ECE. Deferred because XGBoost is the efficiency path
+  (ResNet-18 is the accuracy path and is already calibrated, ECE=0.0243)
+  and this fix is not needed for the current sprint's remaining work
+  (SHAP, validation rules). Revisit before any deployment decision that
+  routes on XGBoost confidence scores.
 - **LayoutLM field extraction's `_predict_field_values` only
   reconstructs the FIRST predicted span per field.** If a real
   document has a field value's BIO tags appear more than once (e.g.
