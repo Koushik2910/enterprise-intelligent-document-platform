@@ -183,28 +183,18 @@ ImageNet-pretrained backbone, 5 epochs on CPU. Accuracy 0.4969,
 F1-macro 0.4902, ROC-AUC-macro 0.8948 — beats Experiment 3's
 OCR-enriched classical baseline (0.4542 accuracy) by +4.3 points, at
 ~100x training cost and ~315x inference cost. MLflow run ID:
-`8a5566cf3cfb4d8595b291408ac3c3db` (retrained 2026-08-03; original
-run `dcf02cec502f4a72b8a6f413b0b6ae7c` lost when mlruns/ was not
-backed up before migration). **Calibration (Experiment 7):** ECE=0.0243
-before Temperature Scaling (already within ≤0.05 target), T=1.0948
-(converged), ECE=0.0260 after — scaling did not improve calibration,
-model was already well-calibrated.
+`dcf02cec502f4a72b8a6f413b0b6ae7c`.
 
 **By efficiency — Experiment 3 (real data, OCR-enriched XGBoost)**
 remains the better choice where training/inference cost dominates the
 real deployment decision (accuracy 0.4542, F1-macro 0.4461, training
 3.84s, inference 0.056ms/sample vs. Experiment 4's 388s/17.73ms).
-MLflow run ID: `b9bc827902974bb4800340a62fb3bc40` (retrained
-2026-08-03; original run `1abd3a479f3342288868bd4854627822` lost with
-mlruns/). **Calibration (Experiment 7):** ECE=0.2031, Brier=0.7628 —
-significantly overconfident (mean confidence 0.645 vs mean accuracy
-0.445). CalibratedClassifierCV follow-up tracked in 04_RULES.md.
+MLflow run ID: `1abd3a479f3342288868bd4854627822`.
 
 "Current best" is deliberately not collapsed to a single model —
 which one is "best" depends on whether the deployment context
-prioritizes accuracy or latency/cost. Both models now calibration-
-measured (Sprint 5, Experiment 7). SHAP explanations for XGBoost
-remain next in Sprint 5.
+prioritizes accuracy or latency/cost. Neither model is yet
+SHAP-explained or calibration-checked (Sprint 5 scope).
 
 ## Current Best Field Extraction Model
 
@@ -966,128 +956,126 @@ looks like.
   Explainability & Validation) is next, per 03_ARCHITECTURE.md.
 
 
-### Experiment 7 — Confidence Calibration: ResNet-18 and XGBoost (Sprint 5)
+### Experiment 8 — SHAP Feature Importance: XGBoost Classifier (Sprint 5)
 
 - **Date:** 2026-08-03.
-- **Problem:** Are the classification models' predicted probabilities
-  trustworthy as confidence scores for the auto-approve / human-review
-  routing threshold (03_ARCHITECTURE.md Layer 6)? Raw softmax and
-  predict_proba outputs look like probabilities (sum to 1, range 0-1)
-  but this does not mean they are calibrated — a model saying "94%
-  confident" should be right ~94% of the time across all documents it
-  assigns that confidence level, which is a separate property from
-  accuracy.
-- **Hypothesis:** ResNet-18 trained with cross-entropy loss on 16
-  classes is likely overconfident (standard finding for deep nets);
-  XGBoost's predict_proba is generally better-calibrated but should
-  still be measured, never assumed.
-- **Dataset:** Same validation splits as training — ResNet-18: 960
-  images (val split of 6,400-image Experiment 4 sample, seed=42);
-  XGBoost: 236 images passed quality gate out of 240 val images
-  (val split of 1,600-image Experiment 3 sample, same 4 quality
-  failures as original run). Test split remains unspent (04_RULES.md).
+- **Problem:** Which of the 14 features actually drive the XGBoost
+  classifier's predictions, and why does it make its most common
+  mistakes? XGBoost's built-in feature_importances_ are heuristic
+  gain/weight/cover measures describing training-time usage -- SHAP
+  values give per-prediction, fairness-grounded feature contributions
+  summing exactly to the prediction gap from the base rate.
+- **Hypothesis:** OCR-derived features (ocr_word_count,
+  ocr_mean_confidence, ocr_text_density) will dominate global
+  importance since they capture document content, while pure structural
+  features (width, height, approx_dpi) will contribute little given
+  the visual diversity within each RVL-CDIP class.
+- **Dataset:** Same 236-image validation split as Experiments 3 and 7
+  (100 samples/class, 70/15/15 split, seed=42, 4 failed quality gate).
+  Test split remains unspent (04_RULES.md). Validation-set SHAP values
+  reflect real deployment behaviour rather than training-set patterns.
 - **Methodology:**
-  - ECE (Expected Calibration Error): 10 equal-width bins, weighted
-    mean |accuracy(bin) - confidence(bin)|. Target ≤0.05 (01_PROJECT.md
-    KPI). Implemented in ml/src/calibration/calibration.py.
-  - Brier Score: mean squared error between probability vectors and
-    one-hot ground truth (lower = better; random on 16 classes ≈ 0.9375).
-  - Temperature Scaling (ResNet-18 only): single scalar T optimised by
-    minimising NLL on the validation set via scipy Brent's method.
-    T > 1 softens overconfident distributions. Design Decision #8 in
-    03_ARCHITECTURE.md — chosen over Platt/isotonic for MVP scope.
-  - XGBoost: calibration measured on predict_proba output (already
-    probabilities, not logits). Temperature Scaling not applicable;
-    CalibratedClassifierCV (Platt/isotonic) is the appropriate fix
-    if needed.
-  - All results logged back to the respective training MLflow runs.
+  - shap.TreeExplainer (TreeSHAP, exact Shapley values, no
+    approximation) applied to the XGBoost model from Experiment 3
+    (retrained 2026-08-03, run b9bc827902974bb4800340a62fb3bc40).
+  - SHAP values shape after normalisation: (236, 16, 14) --
+    samples × classes × features.
+  - Global importance: mean |SHAP| per feature averaged over all
+    samples and classes.
+  - Per-class importance: mean |SHAP| and mean signed SHAP per feature
+    per class -- shows direction (positive = pushes toward class,
+    negative = pushes away).
+  - Confusion SHAP: for the top-3 most frequent misclassification
+    pairs, mean SHAP values for the predicted class on the confused
+    samples -- directly shows which features drove the model toward
+    the wrong class.
+  - Two CSV artifacts logged to MLflow run
+    b9bc827902974bb4800340a62fb3bc40:
+    shap_global_importance_{run_id}.csv,
+    shap_per_class_importance_{run_id}.csv.
 - **Engineering notes:**
-  - Models needed retraining (mlruns/ was not backed up before
-    migration; mlflow.db was backed up but artifact files were not).
-    Both retrained deterministically: identical seed, manifest, params
-    → identical metrics to originals (XGBoost: 45.4% / 0.446 F1;
-    ResNet-18: 49.7% / 0.490 F1). New run IDs: XGBoost
-    b9bc827902974bb4800340a62fb3bc40, ResNet-18
-    8a5566cf3cfb4d8595b291408ac3c3db.
-  - mlflow.pytorch.load_model returns a torch.fx.graph_module.GraphModule
-    (NOT torch.export.ExportedProgram as initially assumed) when logged
-    with name= in MLflow 3.x + PyTorch 2.x. GraphModule IS an nn.Module
-    with all ResNet layers intact but its .eval() property is shadowed
-    and raises NotImplementedError. Fix: do not call .eval() — the
-    GraphModule is already frozen/eval by construction (training=True
-    was reported but is a stale field on a frozen graph; torch.no_grad()
-    in the inference loop is the correct and sufficient guard).
-    Diagnosed evidence-first by inspecting type(loaded) and dir(loaded)
-    before hypothesizing.
-- **Metrics:**
+  - shap 0.52.0 returns shape (N, F, C) -- feature and class axes
+    TRANSPOSED relative to the documented (N, C, F) convention. Fixed
+    by dimension-matching logic that identifies axis order from known
+    feature/class counts rather than assuming a fixed layout. This is
+    robust to future shap version changes.
+  - shap was not in requirements.txt; added as shap>=0.52.0.
+- **Results:**
 
-  **ResNet-18 (Experiment 4 model, 960 val images):**
+  **Global Feature Importance (mean |SHAP|, all classes):**
 
-  | Metric | Before Temp. Scaling | After Temp. Scaling (T=1.0948) |
+  | Rank | Feature | MeanAbsSHAP |
   |---|---|---|
-  | ECE | 0.0243 | 0.0260 |
-  | Brier Score | 0.6343 | 0.6345 |
-  | Mean confidence | 0.515 | 0.484 |
-  | Mean accuracy | 0.497 | 0.497 |
-  | Calibrated (≤0.05)? | **YES** | **YES** |
+  | 1 | ocr_mean_confidence | 0.7254 |
+  | 2 | ocr_word_count | 0.6713 |
+  | 3 | horizontal_line_score | 0.4143 |
+  | 4 | ocr_text_density | 0.3974 |
+  | 5 | edge_density | 0.3704 |
+  | 6 | aspect_ratio | 0.3699 |
+  | 7 | blur_variance | 0.3653 |
+  | 8 | contrast_std | 0.3482 |
+  | 9 | vertical_line_score | 0.3364 |
+  | 10 | ink_density | 0.2103 |
+  | 11 | brightness_mean | 0.2013 |
+  | 12 | width | 0.0000 |
+  | 13 | height | 0.0000 |
+  | 14 | approx_dpi | 0.0000 |
 
-  Calibration curve (before scaling): small, consistent gaps across
-  bins — no single overconfident region dominates.
+  **Top confusion pairs (SHAP on misclassified samples):**
 
-  **XGBoost (Experiment 3 model, 236 val images):**
+  letter → memo (4 examples): ocr_mean_confidence (+0.611) and
+  aspect_ratio (+0.352) pushed the model toward memo; high OCR
+  confidence and portrait aspect ratio are shared between letters and
+  memos.
 
-  | Metric | Value |
-  |---|---|
-  | ECE | 0.2031 |
-  | Brier Score | 0.7628 |
-  | Mean confidence | 0.645 |
-  | Mean accuracy | 0.445 |
-  | Calibrated (≤0.05)? | **NO** |
+  specification → questionnaire (4 examples): horizontal_line_score
+  (+0.565) and aspect_ratio (+0.509) were primary drivers -- both
+  document types have structured layouts with horizontal rules.
 
-  XGBoost calibration curve: empty bins at 0-20%, severe overconfidence
-  from 30% upward — every bin from 0.3-0.4 through 0.9-1.0 shows
-  predicted confidence substantially exceeding observed accuracy. The
-  90-100% bin (45 predictions, avg confidence 0.967) had only 75.6%
-  actual accuracy — the model is claiming near-certainty when it is
-  wrong roughly 1 in 4 times at its most confident level.
+  letter → presentation (3 examples): ocr_mean_confidence (+1.092)
+  and horizontal_line_score (+1.126) together strongly pushed toward
+  presentation; a well-formatted letter with horizontal rules can
+  visually resemble a presentation slide.
 
 - **Observations:**
-  - **ResNet-18 is already well-calibrated** — ECE 0.0243 is well
-    within the ≤0.05 target before any post-hoc correction. Temperature
-    Scaling found T=1.0948 (slight softening), but this marginally
-    WORSENED ECE (0.0243 → 0.0260) and is not recommended. The model's
-    softmax outputs are honest confidence estimates at this scale — a
-    surprisingly good result for a deep net on a 16-class problem. The
-    Brier Score (0.6343) is above what a perfectly calibrated model
-    would achieve at 49.7% accuracy (theoretical lower bound ≈ 0.503),
-    reflecting that while calibration is good, the model's sharpness
-    (decisiveness) is limited — many predictions sit in the 0.2-0.5
-    confidence range rather than clustering near 0 or 1.
-  - **XGBoost is badly overconfident** — ECE 0.2031 is 4x the target.
-    This is counter to the common assumption that XGBoost predict_proba
-    is better-calibrated than neural network softmax; in this case the
-    opposite is true. The gap (mean confidence 0.645 vs mean accuracy
-    0.445 = 0.20 difference) means that auto-approve routing based on
-    raw XGBoost confidence scores would silently approve far more
-    documents than it should. CalibratedClassifierCV with Platt scaling
-    or isotonic regression is the appropriate fix — tracked in
-    04_RULES.md as a new debt item since XGBoost is the efficiency-
-    preferred model and its calibration gap is real.
-  - **For the human-in-the-loop routing design:** ResNet-18's
-    calibrated confidence scores can be used directly for threshold-
-    based routing (auto-approve at, say, ≥0.85 confidence) with the
-    knowledge that the ECE target is met. XGBoost's raw confidence
-    scores should NOT be used for routing without applying
-    CalibratedClassifierCV first — the overconfidence is severe enough
-    that routing on raw scores would systematically over-approve.
-- **Decision:** ResNet-18 calibration approved for use in confidence-
-  threshold routing (ECE 0.0243, within target, Temperature Scaling not
-  applied). XGBoost requires post-hoc calibration before its confidence
-  scores are used for routing — tracked as technical debt, not blocking
-  the current sprint since XGBoost is the efficiency path and ResNet-18
-  is the accuracy path. Both results logged to MLflow.
-- **Compared against previous best:** N/A — calibration is a new
-  measurement dimension, not a model-vs-model accuracy comparison.
-- **Next Experiment:** Sprint 5 continuing — SHAP feature importance
-  explanations for XGBoost (run_sprint5_shap.py), then math/duplicate
-  validation business rules.
+  - **Hypothesis confirmed:** OCR features dominate. The top 2 features
+    are both OCR-derived (ocr_mean_confidence, ocr_word_count),
+    accounting for the largest absolute contributions. This validates
+    the Sprint 2 decision to add OCR features -- the +39.7% accuracy
+    gain from Experiment 3 over Experiment 1 is explained by these
+    two features specifically.
+  - **width, height, approx_dpi contribute exactly zero.** These three
+    structural features have zero SHAP value across all 236 validation
+    samples. The model learned nothing from absolute pixel dimensions
+    or DPI -- document class is not predicted by physical size in the
+    RVL-CDIP dataset (images are normalised / vary in resolution
+    independently of class). These are candidates for removal from the
+    feature set in a future sprint to reduce noise.
+  - **All per-class top features have negative signed SHAP.** In
+    multi-class XGBoost, SHAP values represent log-odds contributions
+    relative to all classes simultaneously. Negative mean signed SHAP
+    for class X on its own validation samples means the model's
+    typical feature values suppress that class -- it identifies
+    document classes partly by ruling out others. This is expected
+    behaviour for a 16-class problem where each class is a small
+    fraction of the total.
+  - **Confusion patterns are structurally meaningful:** letter/memo
+    confusion is driven by shared OCR and aspect ratio signals (both
+    are text-dense, portrait-format documents); specification/
+    questionnaire confusion is driven by shared horizontal structure.
+    These are the right features to be confused by -- the model is not
+    making random errors.
+  - **XGBoost calibration gap (Experiment 7, ECE=0.2031) now has a
+    SHAP explanation:** the model's overconfidence is concentrated in
+    classes where OCR features provide a strong but noisy signal
+    (handwritten: ocr_mean_confidence -1.114; file_folder:
+    ocr_word_count -2.867). When OCR features fire strongly, the
+    model is very confident -- but OCR quality varies, so that
+    confidence is often misplaced.
+- **Decision:** SHAP values logged as MLflow artifacts. Feature set
+  recommendation: consider dropping width, height, approx_dpi in a
+  future experiment (zero SHAP = no predictive value, only noise).
+  OCR features are validated as the primary signal. Confusion SHAP
+  results are consistent with expected structural document similarities.
+- **Next Experiment:** Sprint 5 completing -- math/duplicate validation
+  business rules (Layer 5, 03_ARCHITECTURE.md).

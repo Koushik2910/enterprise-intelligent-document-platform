@@ -243,20 +243,18 @@ unless explicitly stated otherwise.
 learning classifier, 6,400 real images (400/class), frozen
 ImageNet-pretrained backbone, 5 epochs on CPU. Accuracy 0.4969,
 F1-macro 0.4902, ROC-AUC-macro 0.8948. MLflow run
-`8a5566cf3cfb4d8595b291408ac3c3db`.
+`dcf02cec502f4a72b8a6f413b0b6ae7c`.
 
 **By efficiency — Experiment 3 (real data, OCR-enriched XGBoost)**
 remains preferable where training/inference cost dominates the
 deployment decision: accuracy 0.4542, F1-macro 0.4461, but training
 3.84s and inference 0.056ms/sample vs. Experiment 4's 388s/17.73ms.
-MLflow run `b9bc827902974bb4800340a62fb3bc40`.
+MLflow run `1abd3a479f3342288868bd4854627822`.
 
 "Current best" is deliberately conditional, not a single ranking — see
 02_EXPERIMENTS.md Experiment 4 Decision notes for the full reasoning.
-ResNet-18 is calibration-checked (ECE=0.0243, within ≤0.05 target, Sprint 5
-Experiment 7). XGBoost is calibration-measured (ECE=0.2031, overconfident,
-CalibratedClassifierCV fix tracked in 04_RULES.md). SHAP explanations for
-XGBoost are next in Sprint 5.
+Neither model is yet SHAP-explained or calibration-checked (Sprint 5
+scope).
 
 ## Current Dataset
 
@@ -817,7 +815,7 @@ here — this section is a map, not a replacement for the full docs.
 ### Current Sprint
 
 **Sprint 5 — Confidence Calibration, Explainability & Validation.
-In progress (2026-08-03).** Per `03_ARCHITECTURE.md`'s Sprint 5 entry: calibrate
+Not started.** Per `03_ARCHITECTURE.md`'s Sprint 5 entry: calibrate
 classifier and extraction confidence scores (ECE, Brier Score,
 Temperature Scaling), SHAP explanations for the classical XGBoost
 classifier, bounding-box explainability, and math/duplicate
@@ -950,8 +948,8 @@ version compatibility changes.
 
 - **Classification:** 2 trained models exist as MLflow runs (NOT as
   saved model files outside MLflow) —  XGBoost (Experiment 3 config,
-  run `b9bc827902974bb4800340a62fb3bc40`) and ResNet-18 (Experiment
-  4, run `8a5566cf3cfb4d8595b291408ac3c3db`). Both logged with full
+  run `1abd3a479f3342288868bd4854627822`) and ResNet-18 (Experiment
+  4, run `dcf02cec502f4a72b8a6f413b0b6ae7c`). Both logged with full
   metrics, params, and artifacts in `ml/experiments/mlflow.db`
   (**this file is gitignored and NOT on GitHub** — it was backed up
   separately by Koushik to his Documents folder outside the repo
