@@ -766,7 +766,7 @@ This is one of the most valuable stories in this whole project, and it deserves 
 
 **A suspiciously extreme result (an exact 0%, or an exact 100%, or any number that looks "too clean") is itself a piece of evidence.** It's a signal to go look at real, specific examples before guessing at a cause — not a green light to immediately start changing code and hoping something helps. This exact discipline — inspect real data first, form a theory only after looking, verify the fix against real examples before trusting it — is the same habit that caught Sprint 1's quality-gate wiring bug and Sprint 2's real-data threshold miscalibrations. It's arguably the single most transferable skill in this entire project, more valuable long-term than any specific library or algorithm.
 
-### What Should I Remember From This Sprint (So Far)?
+### What Should I Remember From This Sprint?
 
 - Plans made before seeing real data are hypotheses, not commitments — correct them honestly the moment reality disagrees, as we did when SROIE turned out to have no invoice-number field.
 - Field-extraction accuracy tracks directly with how strong an anchor pattern each field has — a keyword-and-format-anchored field (date) will outperform an anchor-free field (vendor) almost by design, and that's a predictable, explainable pattern, not a mystery.
@@ -1700,7 +1700,7 @@ Quick-reference pages for fast revision. Each page is meant to be readable on it
 | **2** | Validate with real data; integrate OCR | Real accuracy: 32.5% baseline to 45.4% with OCR features |
 | **3** | Compare Deep Learning against the classical baseline | ResNet-18 beat classical ML: 49.7% vs 45.4% accuracy, at ~100x training / ~315x inference cost |
 | **4** | Extract structured fields, not just classify | Rule-based baseline complete (date 64.3%, total 28.3%, vendor 11.9%, address 1.4%); LayoutLM comparison pending |
-| **5** (planned) | Make confidence scores trustworthy | ECE, Brier Score, Temperature Scaling, SHAP |
+| **5** | Make confidence scores trustworthy | ResNet-18 ECE=0.0243 (within target); XGBoost ECE=0.2031 (overconfident, tracked as debt); SHAP: ocr_mean_confidence and ocr_word_count top features; width/height/approx_dpi zero SHAP |
 | **6** (planned) | Build the real backend API | FastAPI + database |
 | **7** (planned) | Build the real frontend | Next.js upload/review/queue screens |
 | **8** (planned) | Make everything reproducible | Docker, GitHub Actions, MLflow registry |

@@ -956,126 +956,74 @@ looks like.
   Explainability & Validation) is next, per 03_ARCHITECTURE.md.
 
 
-### Experiment 8 — SHAP Feature Importance: XGBoost Classifier (Sprint 5)
+### Experiment 9 — Layer 5 Validation Rules: Math + Duplicate Detection (Sprint 5)
 
-- **Date:** 2026-08-03.
-- **Problem:** Which of the 14 features actually drive the XGBoost
-  classifier's predictions, and why does it make its most common
-  mistakes? XGBoost's built-in feature_importances_ are heuristic
-  gain/weight/cover measures describing training-time usage -- SHAP
-  values give per-prediction, fairness-grounded feature contributions
-  summing exactly to the prediction gap from the base rate.
-- **Hypothesis:** OCR-derived features (ocr_word_count,
-  ocr_mean_confidence, ocr_text_density) will dominate global
-  importance since they capture document content, while pure structural
-  features (width, height, approx_dpi) will contribute little given
-  the visual diversity within each RVL-CDIP class.
-- **Dataset:** Same 236-image validation split as Experiments 3 and 7
-  (100 samples/class, 70/15/15 split, seed=42, 4 failed quality gate).
-  Test split remains unspent (04_RULES.md). Validation-set SHAP values
-  reflect real deployment behaviour rather than training-set patterns.
-- **Methodology:**
-  - shap.TreeExplainer (TreeSHAP, exact Shapley values, no
-    approximation) applied to the XGBoost model from Experiment 3
-    (retrained 2026-08-03, run b9bc827902974bb4800340a62fb3bc40).
-  - SHAP values shape after normalisation: (236, 16, 14) --
-    samples × classes × features.
-  - Global importance: mean |SHAP| per feature averaged over all
-    samples and classes.
-  - Per-class importance: mean |SHAP| and mean signed SHAP per feature
-    per class -- shows direction (positive = pushes toward class,
-    negative = pushes away).
-  - Confusion SHAP: for the top-3 most frequent misclassification
-    pairs, mean SHAP values for the predicted class on the confused
-    samples -- directly shows which features drove the model toward
-    the wrong class.
-  - Two CSV artifacts logged to MLflow run
-    b9bc827902974bb4800340a62fb3bc40:
-    shap_global_importance_{run_id}.csv,
-    shap_per_class_importance_{run_id}.csv.
-- **Engineering notes:**
-  - shap 0.52.0 returns shape (N, F, C) -- feature and class axes
-    TRANSPOSED relative to the documented (N, C, F) convention. Fixed
-    by dimension-matching logic that identifies axis order from known
-    feature/class counts rather than assuming a fixed layout. This is
-    robust to future shap version changes.
-  - shap was not in requirements.txt; added as shap>=0.52.0.
-- **Results:**
+- **Date:** 2026-08-05.
+- **Problem:** Extracted fields from LayoutLM (Experiment 6) can be
+  internally inconsistent or duplicated across submissions even when
+  extraction confidence is high. An ML classifier has no memory of
+  prior documents and cannot check arithmetic — Layer 5 exists to
+  catch these failure modes before auto-approve routing.
+- **What we built:**
+  - Math validation (ml/src/validation/math_validation.py): six rules
+    covering field presence (vendor, total as HARD; date, address as
+    SOFT), total parseability (HARD), total range sanity (SOFT), and
+    date validity (SOFT for missing/unparseable, HARD for future date).
+    Hard failures always route to human review regardless of ML
+    confidence. Soft warnings contribute to routing but don't override
+    alone.
+  - Duplicate detection (ml/src/validation/duplicate_detection.py):
+    TF-IDF + cosine similarity (InMemoryDuplicateStore, always
+    available) with ChromaDBDuplicateStore as optional production
+    path. Exact content hash check first; similarity search against
+    stored fingerprints second. Hard flag at similarity >= 0.95,
+    soft warning at >= 0.85.
+  - 44 unit tests, all passing.
+- **Synthetic test results (10 documents, 2026-08-05):**
 
-  **Global Feature Importance (mean |SHAP|, all classes):**
+  Math validation:
+  - 5/10 passed (no HARD flags), 5/10 failed
+  - vendor_missing: 2 docs (HARD)
+  - total_not_numeric: 2 docs (HARD) — OCR garbles "RM S4.OO", "RM 45.5O"
+  - date_in_future: 1 doc (HARD) — date 2099-01-01
+  - total_missing: 1 doc (HARD)
+  - total_implausibly_large: 1 doc (SOFT) — RM 9,999,999
+  - date_missing: 2 docs (SOFT)
+  - address_missing: 1 doc (SOFT)
 
-  | Rank | Feature | MeanAbsSHAP |
-  |---|---|---|
-  | 1 | ocr_mean_confidence | 0.7254 |
-  | 2 | ocr_word_count | 0.6713 |
-  | 3 | horizontal_line_score | 0.4143 |
-  | 4 | ocr_text_density | 0.3974 |
-  | 5 | edge_density | 0.3704 |
-  | 6 | aspect_ratio | 0.3699 |
-  | 7 | blur_variance | 0.3653 |
-  | 8 | contrast_std | 0.3482 |
-  | 9 | vertical_line_score | 0.3364 |
-  | 10 | ink_density | 0.2103 |
-  | 11 | brightness_mean | 0.2013 |
-  | 12 | width | 0.0000 |
-  | 13 | height | 0.0000 |
-  | 14 | approx_dpi | 0.0000 |
+  Duplicate detection:
+  - Exact duplicates: 1 (synth_005 = synth_001, same content hash)
+  - Probable duplicates (sim >= 0.95): 1 (synth_006 ~ synth_001/005,
+    similarity 0.974 — OCR noise on total digit 'O' vs '0')
+  - Possible duplicates: 0
+  - Clean: 8
 
-  **Top confusion pairs (SHAP on misclassified samples):**
+  Routing simulation (confidence threshold 70%):
+  - ML confidence alone would auto-approve: 8/10
+  - ML + validation auto-approves: 4/10
+  - Caught by validation: 4 documents (50% of ML auto-approves)
+  — validation prevented 4 bad auto-approvals that ML confidence
+    alone would have passed.
 
-  letter → memo (4 examples): ocr_mean_confidence (+0.611) and
-  aspect_ratio (+0.352) pushed the model toward memo; high OCR
-  confidence and portrait aspect ratio are shared between letters and
-  memos.
-
-  specification → questionnaire (4 examples): horizontal_line_score
-  (+0.565) and aspect_ratio (+0.509) were primary drivers -- both
-  document types have structured layouts with horizontal rules.
-
-  letter → presentation (3 examples): ocr_mean_confidence (+1.092)
-  and horizontal_line_score (+1.126) together strongly pushed toward
-  presentation; a well-formatted letter with horizontal rules can
-  visually resemble a presentation slide.
-
-- **Observations:**
-  - **Hypothesis confirmed:** OCR features dominate. The top 2 features
-    are both OCR-derived (ocr_mean_confidence, ocr_word_count),
-    accounting for the largest absolute contributions. This validates
-    the Sprint 2 decision to add OCR features -- the +39.7% accuracy
-    gain from Experiment 3 over Experiment 1 is explained by these
-    two features specifically.
-  - **width, height, approx_dpi contribute exactly zero.** These three
-    structural features have zero SHAP value across all 236 validation
-    samples. The model learned nothing from absolute pixel dimensions
-    or DPI -- document class is not predicted by physical size in the
-    RVL-CDIP dataset (images are normalised / vary in resolution
-    independently of class). These are candidates for removal from the
-    feature set in a future sprint to reduce noise.
-  - **All per-class top features have negative signed SHAP.** In
-    multi-class XGBoost, SHAP values represent log-odds contributions
-    relative to all classes simultaneously. Negative mean signed SHAP
-    for class X on its own validation samples means the model's
-    typical feature values suppress that class -- it identifies
-    document classes partly by ruling out others. This is expected
-    behaviour for a 16-class problem where each class is a small
-    fraction of the total.
-  - **Confusion patterns are structurally meaningful:** letter/memo
-    confusion is driven by shared OCR and aspect ratio signals (both
-    are text-dense, portrait-format documents); specification/
-    questionnaire confusion is driven by shared horizontal structure.
-    These are the right features to be confused by -- the model is not
-    making random errors.
-  - **XGBoost calibration gap (Experiment 7, ECE=0.2031) now has a
-    SHAP explanation:** the model's overconfidence is concentrated in
-    classes where OCR features provide a strong but noisy signal
-    (handwritten: ocr_mean_confidence -1.114; file_folder:
-    ocr_word_count -2.867). When OCR features fire strongly, the
-    model is very confident -- but OCR quality varies, so that
-    confidence is often misplaced.
-- **Decision:** SHAP values logged as MLflow artifacts. Feature set
-  recommendation: consider dropping width, height, approx_dpi in a
-  future experiment (zero SHAP = no predictive value, only noise).
-  OCR features are validated as the primary signal. Confusion SHAP
-  results are consistent with expected structural document similarities.
-- **Next Experiment:** Sprint 5 completing -- math/duplicate validation
-  business rules (Layer 5, 03_ARCHITECTURE.md).
+- **Key observations:**
+  - The near-duplicate (synth_006) was correctly identified at
+    similarity 0.974 despite OCR noise changing '0' to 'O' in the
+    total field. TF-IDF character n-gram similarity is robust to
+    single-character OCR errors.
+  - Hard/soft severity split is working correctly: implausibly large
+    total (soft) did not block auto-approve, while unparseable total
+    (hard) did.
+  - The routing simulation is the most important output: 50% of
+    documents that ML confidence alone would have auto-approved were
+    caught by Layer 5. This directly validates the Teaching Contract
+    claim that validation rules are not redundant with calibrated
+    confidence.
+- **Design decisions confirmed:**
+  - Plain Python rule functions over a rules engine framework —
+    readable, testable, no additional dependencies.
+  - Two-tier duplicate store (in-memory fallback, ChromaDB production)
+    — pipeline never breaks due to optional dependency absence.
+  - ChromaDB/sentence-transformers deferred: Python 3.14 compatibility
+    uncertain as of 2026-08; InMemoryDuplicateStore is sufficient for
+    Sprint 5 scope and batch evaluation.
+- **Next:** Sprint 5 complete. Sprint 6: FastAPI backend.
